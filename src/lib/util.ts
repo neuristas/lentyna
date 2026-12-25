@@ -78,11 +78,23 @@ export function uid(): string {
 }
 
 /** Provisional title/author from a file name, used only until real EPUB metadata is read. */
-export function guessFromFileName(fileName: string): { title: string; author: string } {
-  const base = fileName.replace(/\.epub$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+/**
+ * File names in the library come in a few habits, all of which should read naturally:
+ *   "Coelho, Paulo - Alchemikas.epub"
+ *   "032. Stanislaw Lem - Futurologų kongresas (1995).epub"
+ *   "SK.35.Stephen.King.-.Zalioji.mylia.1999.LT.epub"
+ */
+export function guessFromFileName(fileName: string): { title: string; author: string; year?: string } {
+  let base = fileName.replace(/\.epub$/i, '').replace(/_/g, ' ');
+  if (!/\s/.test(base.trim()) && (base.match(/\./g) || []).length >= 3) base = base.replace(/(^|[.\s-])(\p{Lu})\.\./gu, '$1$2\u0000 ').replace(/(\p{Lu})\.\./gu, '$1\u0000 ').replace(/\.+/g, ' ').replace(/\u0000/g, '.');
+  base = base.replace(/\s+/g, ' ').trim();
+  // Series numbering such as "032. " or "SK 35 ".
+  base = base.replace(/^(?:\d{1,3}\. ?|[A-Z]{2} \d{1,3} )(?=\S)/, '');
+  let year: string | undefined;
+  base = base.replace(/ LT$/, '').replace(/(?<![-–—]) (?:\((1[89]\d\d|20\d\d)\)|(1[89]\d\d|20\d\d))$/, (_m, a, b) => ((year = a || b), '')).trim();
   const parts = base.split(/\s+[-–—]\s+/);
-  if (parts.length >= 2) return { author: parts[0].trim(), title: parts.slice(1).join(' – ').trim() };
-  return { title: base, author: '' };
+  const r = parts.length >= 2 ? { author: parts[0].trim(), title: parts.slice(1).join(' – ').trim() } : { title: base, author: '' };
+  return year ? { ...r, year } : r;
 }
 
 export async function pool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {

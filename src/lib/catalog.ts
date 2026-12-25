@@ -34,7 +34,10 @@ function usable(v: unknown): boolean {
 function metaFields(r: Row): Partial<Book> {
   const out: Record<string, unknown> = {};
   for (const k of META_KEYS) if (usable(r.meta?.[k])) out[k] = r.meta![k];
-  return out as Partial<Book>;
+  // Converted files often carry the bare file name as title and no author: parse the name instead.
+  if (!out.author) delete out.title;
+  const guess = guessFromFileName(r.name);
+  return { ...guess, ...out, author: (out.author as string) || guess.author, year: guess.year || out.year } as Partial<Book>;
 }
 
 function parseCsv(text: string): Row[] {
