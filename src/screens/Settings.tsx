@@ -1,6 +1,7 @@
 import { ChevronDown, Copy, Download, FileUp, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import exportScript from '../../tools/export-catalog.js?raw';
+import libraryScript from '../../tools/export-library.js?raw';
 import coversScript from '../../tools/export-covers.js?raw';
 import { clearCoverCache } from '../components/Cover';
 import { PrimaryButton, ScreenHeader, secondaryBtn } from '../components/ui';
@@ -8,6 +9,7 @@ import { effectiveTenant, loadConfig, redirectUri, saveConfig } from '../config'
 import { explainAuthError, signIn, signOut } from '../lib/auth';
 import { importCatalog } from '../lib/catalog';
 import { clearBookFiles, wipeEverything } from '../lib/db';
+import { libraryDirect, libraryOrigin, syncFromLibrary } from '../lib/library';
 import { runMetadataQueue, syncLibrary } from '../lib/sync';
 import { booksCount, formatAgo, formatSize } from '../lib/util';
 import { installPrompt } from '../main';
@@ -84,6 +86,25 @@ export function Settings() {
     return () => window.removeEventListener('lentyna-install', on);
   }, [offlineCount, books.length]);
 
+  const linked = books.filter((b) => b.libId !== undefined).length;
+  const doLibrary = async () => {
+    saveConfig(cfg);
+    setCfg(loadConfig());
+    if (!cfg.libraryUrl) return showToast('Bibliotekos serveris atjungtas');
+    if (!libraryOrigin()) return showToast('Adresas turi prasidėti https://');
+    setBusy(true);
+    try {
+      if (await libraryDirect()) {
+        const r = await syncFromLibrary();
+        showToast(`Susieta ${r.matched}, pridėta ${r.added}`);
+      } else showToast('Adresas išsaugotas. Serveris tiesiogiai Lentynos neįleidžia – sąrašą importuokite iš failo.');
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const doSignIn = async () => {
     if (dirty) saveConfig(cfg);
     setBusy(true);
@@ -99,6 +120,29 @@ export function Settings() {
     <div className="pb-nav">
       <ScreenHeader title="Nustatymai" />
       <div className="mx-auto max-w-2xl px-5 lg:mx-0 lg:px-10">
+        <Card title="Bibliotekos serveris">
+          <p className="text-[14px] leading-relaxed text-muted">
+            Privatus serveris su tomis pačiomis knygomis (pvz., „Tailscale“ tinkle). Per jį knygas galima skaityti be „Microsoft“ paskyros. Šiame įrenginyje turi būti įjungta „Tailscale“.
+          </p>
+          {linked > 0 && <p className="mt-2 text-[13px] text-muted">Susieta su serveriu: {booksCount(linked)}.</p>}
+          <div className="mt-4">
+            <Field label="Serverio adresas" value={cfg.libraryUrl} onChange={(v) => setCfg({ ...cfg, libraryUrl: v.trim() })} placeholder="https://…ts.net" hint="Saugomas tik šiame įrenginyje." />
+          </div>
+          <PrimaryButton className="mt-4 w-full" disabled={busy} onClick={doLibrary}>
+            <RefreshCw size={17} className={busy ? 'anim-spin' : ''} /> Išsaugoti ir sinchronizuoti
+          </PrimaryButton>
+          <Disclosure title="Jei serveris neįleidžia tiesiogiai">
+            <p>
+              Kad knygos atsivertų pačios Lentynos skaityklėje, veiktų pastabos ir skaitymas be interneto, serverio savininkas turi prie <code className="text-ink">/api/</code> atsakymų pridėti antraštę:
+            </p>
+            <code className="mt-2 block rounded-lg bg-bg p-2 text-[12px] break-all text-ink">Access-Control-Allow-Origin: {window.location.origin}</code>
+            <p className="mt-2">Kol jos nėra, knygos atveriamos serverio skaityklėje Lentynos lange, o sąrašas įkeliamas iš failo: serverio puslapyje paleiskite scenarijų ir gautą failą importuokite žemiau.</p>
+            <button type="button" className={`${secondaryBtn} mt-3 w-full`} onClick={() => navigator.clipboard.writeText(libraryScript).then(() => showToast('Scenarijus nukopijuotas'), () => showToast('Nepavyko nukopijuoti'))}>
+              <Copy size={16} /> Kopijuoti serverio scenarijų
+            </button>
+          </Disclosure>
+        </Card>
+
         <Card title="OneDrive biblioteka">
           {account ? (
             <>

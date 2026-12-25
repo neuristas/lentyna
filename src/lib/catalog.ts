@@ -2,6 +2,7 @@ import { loadConfig, parseFolderUrl } from '../config';
 import { useStore } from '../store';
 import type { Book } from '../types';
 import { db } from './db';
+import { adoptLibrary, importLibrary, pathKey, type LibraryRow } from './library';
 import { guessFromFileName, hashString } from './util';
 import { blobSource, Zip } from './zip';
 
@@ -89,12 +90,19 @@ export async function importCatalog(file: File, onProgress?: (done: number, tota
   let rows: Row[];
   if (/^\s*[[{]/.test(text)) {
     const j = JSON.parse(text);
+    if (j?.source === 'lentyna-library') {
+      const r = await importLibrary(j.books as LibraryRow[]);
+      adoptLibrary(j.origin);
+      return { added: r.added, updated: r.matched, rejected: 0, covers: 0 };
+    }
     rows = Array.isArray(j) ? j : j.books;
     if (!Array.isArray(rows)) throw new Error('Neatpažintas katalogo failo formatas.');
   } else rows = parseCsv(text);
 
   const host = parseFolderUrl(loadConfig().folderUrl)?.host;
   const st = useStore.getState();
+  // A book first seen through the library server keeps its id, and with it the reading progress.
+  const known = new Map(st.books.filter((b) => b.source === 'catalog').map((b) => [pathKey(b.path, b.fileName), b.id]));
   const upserts: Book[] = [];
   const res: ImportResult = { added: 0, updated: 0, rejected: 0, covers: 0 };
   const covers: { id: string; entry: string }[] = [];
@@ -110,7 +118,7 @@ export async function importCatalog(file: File, onProgress?: (done: number, tota
       res.rejected++;
       continue;
     }
-    const id = `cat:${r.id || hashString(r.url).toString(36)}`;
+    const id = known.get(pathKey(r.path || '', r.name)) || `cat:${r.id || hashString(r.url).toString(36)}`;
     const old = st.byId.get(id);
     const extra: Partial<Book> = r.meta ? { ...metaFields(r), meta: 'done' } : {};
     if (zip && r.cover && r.id) covers.push({ id, entry: `covers/${r.id}.jpg` });

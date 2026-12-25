@@ -1,8 +1,9 @@
 import { ArrowLeft, BookOpen, Check, CheckCircle2, CloudDownload, ExternalLink, FolderPlus, Heart, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Cover } from '../components/Cover';
 import { IconButton, PrimaryButton, ProgressBar, secondaryBtn, Sheet } from '../components/ui';
 import { attachLocalFile, removeOffline, saveOffline } from '../lib/files';
+import { inLibrary, isEpub, libraryDirect, libraryFileUrl, libraryReaderUrl } from '../lib/library';
 import { formatSize, languageName, pct } from '../lib/util';
 import { nav, useRoute } from '../nav';
 import { statusOf, useStore } from '../store';
@@ -18,6 +19,11 @@ export function BookDetails({ id }: { id: string }) {
   const collections = useStore((s) => s.collections);
   const [expanded, setExpanded] = useState(false);
   const [dl, setDl] = useState<number | null>(null);
+  const [direct, setDirect] = useState(false);
+  const viaLibrary = !!book && inLibrary(book);
+  useEffect(() => {
+    if (viaLibrary) libraryDirect().then(setDirect);
+  }, [viaLibrary]);
   const fileRef = useRef<HTMLInputElement>(null);
   const { patchState, toggleFavorite, showToast } = useStore.getState();
 
@@ -34,10 +40,12 @@ export function BookDetails({ id }: { id: string }) {
     );
 
   const status = statusOf(st);
-  const canFetch = book.source === 'graph' && !!account && online;
-  const canRead = offline || canFetch;
+  const canFetch = online && ((book.source === 'graph' && !!account) || (viaLibrary && direct && isEpub(book)));
+  const canRead = offline || canFetch || (viaLibrary && online);
   const readHint = canRead
     ? ''
+    : viaLibrary
+      ? 'Knyga neišsaugota įrenginyje, o interneto ryšio nėra.'
     : book.source === 'catalog'
       ? 'Knyga įtraukta iš katalogo. Atverkite ją „OneDrive“ arba pridėkite iš ten atsisiųstą failą – tada ją galėsite skaityti čia.'
       : !online
@@ -48,7 +56,7 @@ export function BookDetails({ id }: { id: string }) {
     ['Kalba', languageName(book.language)],
     ['Leidėjas', book.publisher],
     ['Metai', book.year],
-    ['Žanras', book.subjects?.join(', ')],
+    ['Žanras', book.genre || book.subjects?.join(', ')],
     ['Dydis', formatSize(book.size)],
     ['Aplankas', book.path || undefined],
     ['Failas', book.fileName],
@@ -108,6 +116,10 @@ export function BookDetails({ id }: { id: string }) {
               <a href={book.webUrl} target="_blank" rel="noopener noreferrer" className={`${secondaryBtn} sm:flex-1`}>
                 <ExternalLink size={17} /> Atverti OneDrive
               </a>
+            ) : viaLibrary ? (
+              <a href={libraryReaderUrl(book)} target="_blank" rel="noopener noreferrer" className={`${secondaryBtn} sm:flex-1`}>
+                <ExternalLink size={17} /> Atverti bibliotekoje
+              </a>
             ) : (
               <button type="button" disabled className={`${secondaryBtn} sm:flex-1`} title="Šiam failui „Microsoft“ nepateikė nuorodos">
                 <ExternalLink size={17} /> Atverti OneDrive
@@ -126,9 +138,18 @@ export function BookDetails({ id }: { id: string }) {
                 <CloudDownload size={15} /> {dl !== null ? `Siunčiama… ${Math.round(dl * 100)} %` : 'Išsaugoti skaitymui neprisijungus'}
               </button>
             ) : (
-              <button type="button" className="flex items-center gap-1.5" onClick={() => fileRef.current?.click()}>
-                <Upload size={15} /> Pridėti atsisiųstą failą
-              </button>
+              <>
+                {viaLibrary && online && (
+                  <a href={libraryFileUrl(book)} className="flex items-center gap-1.5">
+                    <CloudDownload size={15} /> Atsisiųsti failą
+                  </a>
+                )}
+                {isEpub(book) && (
+                  <button type="button" className="flex items-center gap-1.5" onClick={() => fileRef.current?.click()}>
+                    <Upload size={15} /> Pridėti atsisiųstą failą
+                  </button>
+                )}
+              </>
             )}
             {status === 'finished' ? (
               <button type="button" className="flex items-center gap-1.5" onClick={() => patchState(id, { finishedAt: undefined, progress: 0, cfi: undefined, lastOpenedAt: undefined })}>

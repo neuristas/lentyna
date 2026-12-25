@@ -1,4 +1,5 @@
 import { AlertCircle, Check, Cloud, CloudOff, Heart, House, LibraryBig, RefreshCw, Search, Settings } from 'lucide-react';
+import { libraryOrigin } from '../lib/library';
 import { loadConfig } from '../config';
 import { syncLibrary } from '../lib/sync';
 import { formatAgo } from '../lib/util';
@@ -47,6 +48,7 @@ export function SyncChip() {
   const account = useStore((s) => s.account);
   const online = useStore((s) => s.online);
   const hasBooks = useStore((s) => s.books.length > 0);
+  const viaLibrary = useStore((s) => s.books.some((b) => b.libId !== undefined)) && !!libraryOrigin();
   const configured = !!loadConfig().clientId;
 
   let icon = <Cloud size={14} />;
@@ -64,6 +66,9 @@ export function SyncChip() {
     icon = <AlertCircle size={14} />;
     text = 'Sinchronizavimo klaida';
     tone = 'text-danger';
+  } else if (!account && viaLibrary) {
+    icon = <Check size={14} className="text-gold" />;
+    text = 'Biblioteka prijungta';
   } else if (!account) {
     text = configured || hasBooks ? 'Neprisijungta' : 'OneDrive neprijungtas';
   } else if (sync.metaRunning) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { db } from '../lib/db';
+import { inLibrary, libraryCoverUrl } from '../lib/library';
 import { hashString } from '../lib/util';
 import type { Book } from '../types';
 
@@ -59,11 +60,13 @@ const PALETTE = [
 ];
 
 export function Cover({ book, className = '', eager = false }: { book: Book; className?: string; eager?: boolean }) {
-  const url = useCover(book);
+  const local = useCover(book);
+  const [failed, setFailed] = useState(false);
+  const url = local || (!book.hasCover && book.libCover && !failed && inLibrary(book) ? libraryCoverUrl(book) : undefined);
   if (url)
     return (
       <div className={`cover ${className}`}>
-        <img src={url} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} />
+        <img src={url} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)} />
       </div>
     );
   const [bg, fg] = PALETTE[hashString(book.title + book.author) % PALETTE.length];

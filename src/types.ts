@@ -24,6 +24,10 @@ export interface Book {
   year?: string;
   subjects?: string[];
   hasCover?: boolean;
+  /** Number of the same book on the private library server. */
+  libId?: number;
+  libCover?: boolean;
+  genre?: string;
   meta: MetaStatus;
 }
 

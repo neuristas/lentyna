@@ -5,6 +5,8 @@ import { App } from './App';
 import { installFonts } from './fonts';
 import './index.css';
 import { explainAuthError, initAuth } from './lib/auth';
+import { maybeSyncLibrary } from './lib/library';
+import { receiveImport } from './lib/receive';
 import { maybeAutoSync } from './lib/sync';
 import { initNav } from './nav';
 import { useStore } from './store';
@@ -42,6 +44,8 @@ createRoot(document.getElementById('root')!).render(
     useStore.getState().setSync({ phase: 'error', message: explainAuthError(e) });
   }
   maybeAutoSync();
+  receiveImport();
+  void maybeSyncLibrary();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') maybeAutoSync();
   });

@@ -59,6 +59,14 @@ Browser cookies do not give API access, so the app signs in with MSAL (authoriza
 Catalog books get the full shelf, search, favourites, collections and **Atverti OneDrive**.
 In-app reading of a catalog book needs its file once (*Pridėti atsisiųstą failą* on the book page).
 
+### Private library server
+
+*Nustatymai → Bibliotekos serveris* links the shelf to a web library that serves the same folder
+(`GET /api/books`, `/api/books/:id/file`, `/api/books/:id/cover`, `/reader.html?id=`), for example on a
+Tailscale network. If it sends `Access-Control-Allow-Origin` for this site, Lentyna syncs the list and
+opens books in its own reader (offline copies, highlights). If not, the server's reader is shown inside
+Lentyna and the list is imported once with `tools/export-library.js`. The address stays on the device.
+
 ## How it works
 
 - `src/lib/graph.ts` – GET-only Graph client: resolves the folder (`/shares/u!…` with

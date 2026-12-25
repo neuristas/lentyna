@@ -18,6 +18,8 @@ export interface OneDriveConfig {
   folderUrl: string;
   /** Optional original recipient-specific invitation link (…/:f:/g/personal/…). */
   shareLink: string;
+  /** Optional private library server (https origin), e.g. on a Tailscale network. */
+  libraryUrl: string;
 }
 
 const KEY = 'lentyna.onedrive';
@@ -34,6 +36,7 @@ export function loadConfig(): OneDriveConfig {
     tenant: (saved.tenant || DEFAULT_TENANT).trim(),
     folderUrl: (saved.folderUrl || '').trim(),
     shareLink: (saved.shareLink || '').trim(),
+    libraryUrl: (saved.libraryUrl || '').trim(),
   };
 }
 

@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BottomNav, Toast } from './components/Chrome';
+import { inLibrary, isEpub, libraryDirect } from './lib/library';
 import { useRoute, type Tab } from './nav';
 import { BookDetails } from './screens/BookDetails';
 import { Home } from './screens/Home';
@@ -9,6 +10,26 @@ import { Settings } from './screens/Settings';
 import { useStore } from './store';
 
 const Reader = lazy(() => import('./screens/Reader'));
+const LibraryFrame = lazy(() => import('./screens/LibraryFrame'));
+
+/** Own reader whenever the file is obtainable; otherwise the library server's reader. */
+function ReaderGate({ id }: { id: string }) {
+  const book = useStore((s) => s.byId.get(id));
+  const [mode, setMode] = useState<'wait' | 'own' | 'frame'>('wait');
+  useEffect(() => {
+    let alive = true;
+    const b = useStore.getState().byId.get(id);
+    const own = !b || useStore.getState().offlineIds.has(id) || b.source === 'graph' || !inLibrary(b);
+    if (own) setMode('own');
+    else if (!isEpub(b)) setMode('frame');
+    else libraryDirect().then((ok) => alive && setMode(ok ? 'own' : 'frame'));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  if (mode === 'wait') return <div className="fixed inset-0 z-50 bg-bg" />;
+  return mode === 'frame' && book ? <LibraryFrame book={book} /> : <Reader id={id} />;
+}
 
 function useTheme() {
   const theme = useStore((s) => s.prefs.theme);
@@ -61,7 +82,7 @@ export function App() {
       {route.name === 'book' && <BookDetails id={route.id} />}
       {route.name === 'reader' && (
         <Suspense fallback={<div className="fixed inset-0 z-50 bg-bg" />}>
-          <Reader id={route.id} />
+          <ReaderGate key={route.id} id={route.id} />
         </Suspense>
       )}
       <Toast />

@@ -3,6 +3,7 @@ import type { Book } from '../types';
 import { cachedFileIds, db } from './db';
 import { extractMeta } from './epubMeta';
 import { downloadBlob } from './graph';
+import { downloadFromLibrary, inLibrary, isEpub, libraryDirect } from './library';
 import { blobSource } from './zip';
 
 export class UnavailableError extends Error {}
@@ -23,6 +24,11 @@ export async function getBookBlob(book: Book, onProgress?: (r: number) => void, 
   const d = await db();
   const cached = await d.get('files', book.id);
   if (cached) return cached.blob;
+  if (inLibrary(book) && isEpub(book) && navigator.onLine && (await libraryDirect())) {
+    const blob = await downloadFromLibrary(book, onProgress, signal);
+    if (useStore.getState().prefs.keepOffline) await remember(book, blob);
+    return blob;
+  }
   if (book.source !== 'graph' || !book.driveId || !book.itemId)
     throw new UnavailableError('Ši knyga įtraukta iš katalogo – tiesioginis skaitymas galimas tik prisijungus per „Microsoft Graph“ arba pridėjus atsisiųstą failą.');
   if (!navigator.onLine) throw new UnavailableError('Knyga dar neatsisiųsta, o interneto ryšio nėra.');
