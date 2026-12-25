@@ -18,20 +18,22 @@
   const opt = { headers: { accept: 'application/json;odata=nometadata' }, credentials: 'include' };
   const lit = (s) => encodeURIComponent(s.replace(/'/g, "''"));
   const books = [];
+  // „SharePoint“ vienam užklausos atsakymui taiko ribą ir ne visada grąžina „nextLink“,
+  // todėl puslapiuojama aiškiai su $skip, kol gaunamas nepilnas puslapis.
+  const PAGE = 1000;
   const all = async (url) => {
     const out = [];
-    while (url) {
-      const r = await fetch(url, opt);
+    for (let skip = 0; ; skip += PAGE) {
+      const r = await fetch(`${url}&$orderby=Name&$top=${PAGE}&$skip=${skip}`, opt);
       if (!r.ok) throw new Error(`SharePoint atsakė ${r.status} (${url})`);
-      const j = await r.json();
-      out.push(...(j.value || []));
-      url = j['odata.nextLink'] || null;
+      const page = (await r.json()).value || [];
+      out.push(...page);
+      if (page.length < PAGE) return out;
     }
-    return out;
   };
   const walk = async (path) => {
     const base = `${api}/GetFolderByServerRelativePath(decodedurl='${lit(path)}')`;
-    const files = await all(`${base}/Files?$select=Name,ServerRelativeUrl,Length,TimeCreated,TimeLastModified,UniqueId&$top=2000`);
+    const files = await all(`${base}/Files?$select=Name,ServerRelativeUrl,Length,TimeCreated,TimeLastModified,UniqueId`);
     for (const f of files) {
       if (!/\.epub$/i.test(f.Name)) continue;
       books.push({
@@ -45,7 +47,7 @@
       });
     }
     console.log(`Lentyna: ${path} – iš viso rasta ${books.length}`);
-    const folders = await all(`${base}/Folders?$select=Name,ServerRelativeUrl&$top=2000`);
+    const folders = await all(`${base}/Folders?$select=Name,ServerRelativeUrl`);
     for (const d of folders) if (d.Name !== 'Forms') await walk(d.ServerRelativeUrl);
   };
   await walk(root);
