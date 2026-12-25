@@ -1,7 +1,9 @@
 import { loadConfig, parseFolderUrl } from '../config';
 import { useStore } from '../store';
 import type { Book } from '../types';
+import { db } from './db';
 import { guessFromFileName, hashString } from './util';
+import { blobSource, Zip } from './zip';
 
 // Fallback for when guest access rules prevent Microsoft Graph: a catalog exported from the
 // OneDrive web page itself (tools/export-catalog.js), i.e. real file names with the exact
@@ -16,6 +18,23 @@ interface Row {
   created?: string;
   modified?: string;
   id?: string;
+  /** Version 2 (tools/export-covers.js): details read from the EPUB itself. */
+  meta?: Partial<Pick<Book, (typeof META_KEYS)[number]>>;
+  cover?: boolean;
+}
+
+const META_KEYS = ['title', 'author', 'description', 'language', 'publisher', 'year', 'subjects'] as const;
+
+/** Embedded titles are sometimes placeholders or garbled; then the file name is the better source. */
+function usable(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 0;
+  return typeof v === 'string' && /\p{L}|\d/u.test(v) && !v.includes('\uFFFD') && !/^(unknown|untitled|none|n\/a|nežinomas|be pavadinimo)( author)?$/i.test(v.trim());
+}
+
+function metaFields(r: Row): Partial<Book> {
+  const out: Record<string, unknown> = {};
+  for (const k of META_KEYS) if (usable(r.meta?.[k])) out[k] = r.meta![k];
+  return out as Partial<Book>;
 }
 
 function parseCsv(text: string): Row[] {
@@ -53,10 +72,17 @@ export interface ImportResult {
   added: number;
   updated: number;
   rejected: number;
+  covers: number;
 }
 
-export async function importCatalog(file: File): Promise<ImportResult> {
-  const text = await file.text();
+export async function importCatalog(file: File, onProgress?: (done: number, total: number) => void): Promise<ImportResult> {
+  // „lentyna-virseliai.zip“ = the same catalog plus one small JPEG per book. It is read entry
+  // by entry, so a ~100 MB archive never has to fit in a phone's memory.
+  const isZip = new Uint8Array(await file.slice(0, 2).arrayBuffer()).join() === '80,75';
+  const zip = isZip ? await Zip.open(blobSource(file)) : null;
+  const listing = zip?.find('lentyna-katalogas.json');
+  if (zip && !listing) throw new Error('ZIP faile nėra Lentynos katalogo.');
+  const text = zip && listing ? await zip.text(listing) : await file.text();
   let rows: Row[];
   if (/^\s*[[{]/.test(text)) {
     const j = JSON.parse(text);
@@ -67,7 +93,8 @@ export async function importCatalog(file: File): Promise<ImportResult> {
   const host = parseFolderUrl(loadConfig().folderUrl)?.host;
   const st = useStore.getState();
   const upserts: Book[] = [];
-  const res: ImportResult = { added: 0, updated: 0, rejected: 0 };
+  const res: ImportResult = { added: 0, updated: 0, rejected: 0, covers: 0 };
+  const covers: { id: string; entry: string }[] = [];
   for (const r of rows) {
     let ok = false;
     try {
@@ -82,9 +109,11 @@ export async function importCatalog(file: File): Promise<ImportResult> {
     }
     const id = `cat:${r.id || hashString(r.url).toString(36)}`;
     const old = st.byId.get(id);
+    const extra: Partial<Book> = r.meta ? { ...metaFields(r), meta: 'done' } : {};
+    if (zip && r.cover && r.id) covers.push({ id, entry: `covers/${r.id}.jpg` });
     if (old) {
       res.updated++;
-      upserts.push({ ...old, fileName: r.name, webUrl: r.url, path: r.path || old.path, size: r.size || old.size, modifiedAt: r.modified || old.modifiedAt });
+      upserts.push({ ...old, fileName: r.name, webUrl: r.url, path: r.path || old.path, size: r.size || old.size, modifiedAt: r.modified || old.modifiedAt, ...extra });
     } else {
       res.added++;
       upserts.push({
@@ -98,8 +127,30 @@ export async function importCatalog(file: File): Promise<ImportResult> {
         addedAt: r.created ? Date.parse(r.created) || Date.now() : Date.now(),
         ...guessFromFileName(r.name),
         meta: 'unavailable',
+        ...extra,
       });
     }
+  }
+  if (zip && covers.length) {
+    const d = await db();
+    const saved = new Set<string>();
+    for (let i = 0; i < covers.length; i += 100) {
+      const batch: { id: string; blob: Blob }[] = [];
+      for (const c of covers.slice(i, i + 100)) {
+        const e = zip.find(c.entry);
+        if (e) batch.push({ id: c.id, blob: new Blob([(await zip.read(e)) as BlobPart], { type: 'image/jpeg' }) });
+      }
+      const tx = d.transaction('covers', 'readwrite');
+      for (const c of batch) {
+        tx.store.put(c.blob, c.id);
+        saved.add(c.id);
+      }
+      await tx.done;
+      onProgress?.(Math.min(i + 100, covers.length), covers.length);
+    }
+    for (const b of upserts) if (saved.has(b.id)) b.hasCover = true;
+    res.covers = saved.size;
+    await navigator.storage?.persist?.();
   }
   await st.applyBooks(upserts);
   return res;

@@ -52,7 +52,9 @@ Browser cookies do not give API access, so the app signs in with MSAL (authoriza
 2. DevTools console → paste `tools/export-catalog.js` (also *Nustatymai → Kopijuoti scenarijų*).
    It lists the folder recursively via SharePoint REST with your browser session (read-only) and
    downloads `lentyna-katalogas.json` with real file names and the exact per-file URLs.
-3. *Nustatymai → Importuoti katalogą*.
+   For covers and real titles use `tools/export-covers.js` instead (*Scenarijus su viršeliais*): it
+   reads only the OPF and cover of each EPUB, is resumable, and downloads `lentyna-virseliai.zip`.
+3. *Nustatymai → Importuoti katalogą* (accepts the JSON, CSV or ZIP).
 
 Catalog books get the full shelf, search, favourites, collections and **Atverti OneDrive**.
 In-app reading of a catalog book needs its file once (*Pridėti atsisiųstą failą* on the book page).

@@ -1,6 +1,7 @@
 import { ChevronDown, Copy, Download, FileUp, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import exportScript from '../../tools/export-catalog.js?raw';
+import coversScript from '../../tools/export-covers.js?raw';
 import { clearCoverCache } from '../components/Cover';
 import { PrimaryButton, ScreenHeader, secondaryBtn } from '../components/ui';
 import { effectiveTenant, loadConfig, redirectUri, saveConfig } from '../config';
@@ -180,29 +181,33 @@ export function Settings() {
 
         <Card title="Katalogo importas (atsarginis būdas)">
           <p className="text-[14px] leading-relaxed text-muted">
-            Jei „Microsoft Graph“ prieiga svečiui negalima: kompiuterio naršyklėje atverkite bendrinamą aplanką, konsolėje (F12) paleiskite eksporto scenarijų ir čia importuokite gautą failą. Kataloge – tikri failų pavadinimai ir tikslios „SharePoint“ pateiktos kiekvieno failo nuorodos.
+            Jei „Microsoft Graph“ prieiga svečiui negalima: kompiuterio naršyklėje atverkite bendrinamą aplanką, konsolėje (F12) paleiskite eksporto scenarijų ir čia importuokite gautą failą. Kataloge – tikri failų pavadinimai ir tikslios „SharePoint“ pateiktos kiekvieno failo nuorodos. „Scenarijus su viršeliais“ užtrunka ilgiau, bet kartu paima viršelius, pavadinimus ir autorius iš pačių knygų.
           </p>
           {catalogCount > 0 && <p className="mt-2 text-[13px] text-muted">Iš katalogo įtraukta: {booksCount(catalogCount)}.</p>}
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <button type="button" className={`${secondaryBtn} sm:flex-1`} onClick={() => navigator.clipboard.writeText(exportScript).then(() => showToast('Scenarijus nukopijuotas'), () => showToast('Nepavyko nukopijuoti'))}>
+          <div className="mt-4 flex flex-col gap-3">
+            <button type="button" className={`${secondaryBtn} w-full`} onClick={() => navigator.clipboard.writeText(exportScript).then(() => showToast('Scenarijus nukopijuotas'), () => showToast('Nepavyko nukopijuoti'))}>
               <Copy size={16} /> Kopijuoti scenarijų
             </button>
-            <button type="button" className={`${secondaryBtn} sm:flex-1`} onClick={() => importRef.current?.click()}>
+            <button type="button" className={`${secondaryBtn} w-full`} onClick={() => navigator.clipboard.writeText(coversScript).then(() => showToast('Scenarijus nukopijuotas'), () => showToast('Nepavyko nukopijuoti'))}>
+              <Copy size={16} /> Scenarijus su viršeliais
+            </button>
+            <button type="button" className={`${secondaryBtn} w-full`} onClick={() => importRef.current?.click()}>
               <FileUp size={17} /> Importuoti katalogą
             </button>
           </div>
           <input
             ref={importRef}
             type="file"
-            accept=".json,.csv,application/json,text/csv"
+            accept=".zip,.json,.csv,application/zip,application/json,text/csv"
             hidden
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
               if (!f) return;
               try {
-                const r = await importCatalog(f);
-                showToast(`Pridėta ${r.added}, atnaujinta ${r.updated}${r.rejected ? `, atmesta ${r.rejected}` : ''}`);
+                const r = await importCatalog(f, (n, t) => showToast(`Įkeliami viršeliai: ${n} / ${t}`));
+                clearCoverCache();
+                showToast(`Pridėta ${r.added}, atnaujinta ${r.updated}${r.covers ? `, viršelių ${r.covers}` : ''}${r.rejected ? `, atmesta ${r.rejected}` : ''}`);
               } catch (err) {
                 showToast(`Importas nepavyko: ${(err as Error).message}`);
               }
